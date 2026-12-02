@@ -2,6 +2,10 @@
 
 OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A35S), AMD Ryzen 5 5600H, Renoir/Zen3, Radeon Renoir `0x1638`, 3456×2160 OLED.
 
+**Fingerprint works too** — `10a5:9200` driven entirely from userland: `sudo` without a
+password, lock-screen unlock, system auth dialogs. No kext, SIP stays on →
+[macOS-FPC-Fingerprint](https://github.com/CPAht/macOS-FPC-Fingerprint) · [`06_Fingerprint_FPC/`](06_Fingerprint_FPC/).
+
 > **⚠️ Disclaimer:** Reference EFI only. SMBIOS serial number, MLB, System UUID and ROM/MAC have been **removed (blank / zeroed)**. Generate your own valid SMBIOS for MacBookPro16,2 before booting; do not reuse any serial/UUID/ROM from this repo.
 
 ## Hardware
@@ -14,6 +18,7 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 | Panel | eDP OLED 3456×2160@60, 10 bpc |
 | RAM | 16GB |
 | Storage | NVMe (IM N4PA 1TB) |
+| Fingerprint | FPC 1022 `10a5:9200`, USB — driven from userland (no kext) |
 | Wi‑Fi / BT | Intel AX210 (Wi‑Fi 6E) + Intel Bluetooth |
 | SMBIOS | MacBookPro16,2 (spoofed; serials blank) |
 | Tested OS | macOS 15.8.3 (Sequoia, build 24H241) |
@@ -39,7 +44,69 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 | **Embedded controller / SMBus** | EC and SBUS power resources | SSDT-EC · SSDT-MCHC-SBUS |
 | **Sleep / wake** | Wake-source whitelist (lid open / power button only) | SSDT-GPRW (+`.dsl`) · GPRW→XPRW rename · SSDT-XOSI |
 | SMC integrity | Forged SMC identifier | ForgedInvariant 1.6.0 |
+| **Fingerprint** FPC 1022 `10a5:9200` | sudo without password, lock-screen unlock, system auth dialog autofill | Userland stack (IOKit + TLS1.2-PSK + PAM + Accessibility) — **no kext, no SIP disable** · [macOS-FPC-Fingerprint](https://github.com/CPAht/macOS-FPC-Fingerprint) |
 | Boot layer | OpenCore load, HFS+ support, NVRAM reset entry, shell tool | OpenCore.efi · OpenRuntime.efi · HfsPlus.efi · ResetNvramEntry.efi · OpenShell.efi |
+
+## Verified capabilities
+
+What is actually working on this machine (tested on 15.8.3, build 24H241):
+
+| Capability | Status | Notes |
+|---|---|---|
+| iGPU acceleration, Metal 3 | ✅ | NootedRed 1.3.4 (upstream, no out-of-tree patches) |
+| OLED brightness slider + Fn keys | ✅ | AUX nits path, `-NRedOLED`, SSDT-PNLF |
+| Ambient light sensor | ✅ | AMDSFHLightSensor + AMDSFHALSPlugin + SSDT-ALS0 |
+| Audio: speakers, headphone jack | ✅ | AppleALC, `layout-id = 13` |
+| Wi‑Fi (itlwm) | ✅ | AirportItlwm-Sequoia 2.4.0 |
+| Bluetooth + post-wake recovery | ✅ | IntelBluetoothFirmware/Patcher 2.5.3 + BlueToolFixup 2.7.6 |
+| Keyboard / I2C touchpad | ✅ | VoodooPS2 2.3.8 + VoodooI2C 2.9.1 |
+| Battery, SMC keys | ✅ | VirtualSMC + SMCBatteryManager |
+| S3 sleep, wake on lid | ✅ | SSDT-GPRW wake whitelist, `darkwake=0` |
+| **Fingerprint — sudo without password** | ✅ | userland PAM module; genuine 0.60–0.85 vs impostor 0.25–0.38 |
+| **Fingerprint — lock-screen unlock** | ✅ | AX focus check + CGEvent injection, verified end-to-end |
+| **Fingerprint — system auth dialogs** | 🟡 | whitelist only (SecurityAgent, Finder, System Settings, Installer, Disk Utility); self-drawn password fields are out of reach |
+| VCN hardware video decode | ❌ | not enabled on this build (option: `xwe86/NootedRed-dev`, untested here) |
+| Built-in microphone array | 🟡 | local `AMDMicrophoneContinuity.kext`; long-recording stability not re-verified |
+| HDMI audio | ❓ | needs an external display to verify |
+
+Legend: ✅ verified · 🟡 works with conditions · ❌ not working · ❓ untested.
+
+## Fingerprint (FPC 1022 · `10a5:9200`) — userland only
+
+This laptop has a Fingerprint Cards module on USB. There is **no Touch ID / Secure
+Enclave**, and the sensor is tiny (112×88 @508dpi, 5.6×4.4 mm), so nothing off the
+shelf drives it. The working stack lives in a separate repo:
+**[CPAht/macOS-FPC-Fingerprint](https://github.com/CPAht/macOS-FPC-Fingerprint)**.
+
+| Layer | What it does |
+|---|---|
+| `fpccap` | IOKit USB + TLS 1.2-PSK session, captures one 112×88 frame per touch |
+| `fpcd` | root daemon: template library, token issuing, adaptive learning, password delivery |
+| `pam_fpc.so` | `/etc/pam.d/sudo_local` → `auth sufficient`, fingerprint or password |
+| `FpcUnlock.app` | lock screen + whitelisted auth dialogs (Accessibility + CGEvent) |
+| vault | AES-256 sparsebundle at `/private/var/db/fpctid`, templates and login password |
+
+Install (3 commands, no kext, SIP stays on):
+
+```bash
+git clone https://github.com/CPAht/macOS-FPC-Fingerprint.git
+cd macOS-FPC-Fingerprint
+sudo ./install.sh
+```
+
+Then: `sudo -k; sudo -v` should ask for a finger instead of a password, and
+`⌃⌘Q` + touch unlocks the screen.
+
+Notes:
+
+- Matching is normalized cross-correlation (±36 px / ±16° coarse, 0.5° refine),
+  threshold 0.52 — minutiae matching cannot work at this sensor size
+  (`bozorth3` needs ≥10 minutiae, this sensor yields 4).
+- GUI admin dialogs (`SecurityAgent`) still require the password: the password is
+  collected **before** PAM is called (`use_first_pass`), so a PAM module cannot
+  intercept it. Scripts that used to pop that dialog now go through `sudo` instead.
+- Rebuilding `FpcUnlock.app` changes its adhoc cdhash and invalidates the
+  Accessibility grant — always reinstall with `./build-unlock.sh`.
 
 ## Boot-args
 
@@ -94,6 +161,11 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 - S3/AC sleep wake-on-lid verified once after a long AC sleep on 15.8.3; long-inactive GPU black-screen recovery on Renoir remains the main risk and is not fully resolved upstream.
 - NootedRed here tracks the clean upstream master; the earlier out-of-tree wake-probe hook and its `-NRedDarkWakeFix` / `-NRedDPDelay` boot-args have been removed.
 - Audio, Wi‑Fi (itlwm), Bluetooth, keyboard, I2C touchpad, light sensor and battery are wired up.
+- **Fingerprint works**: sudo passwordless, lock-screen unlock and whitelisted auth dialogs,
+  via [macOS-FPC-Fingerprint](https://github.com/CPAht/macOS-FPC-Fingerprint) — userland,
+  no kext, SIP untouched. See `06_Fingerprint_FPC/`.
+- Fingerprint is **not** available before login (FileVault pre-boot) and cannot fill the
+  GUI admin password dialog — see the fingerprint repo's README for why.
 
 ## Before you use this
 
