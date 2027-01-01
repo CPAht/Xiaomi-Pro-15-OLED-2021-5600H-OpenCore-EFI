@@ -64,7 +64,8 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 | 摄像头 | ✅ | XiaoMi Webcam（UVC 免驱） |
 | 环境光照度传感器 | ✅ | 硬件读数真实变化（10→11 lux），SMC `ALV0` 通路已建 |
 | 自动亮度（系统「自动调节亮度」） | 🟡 | 需要 ACPI0008 设备 + SMC `ALV0` 同时在线；`SSDT-ALS0` 已于 2027-01-02 补回 EFI，**待重启验证** |
-| 原生原彩显示（True Tone） | ❌ | 硬件层面缺色温（CCT）通道，仅照度无法做，详见 `docs/ALS-自动亮度与TrueTone调研.md` |
+| 原生原彩显示（True Tone） | ❌ | `DisplayServices` 不认为本机屏支持原彩，系统开关不可能出现；硬件缺 CCT 通道，详见 `docs/CCT色温通道-硬件穷尽分析与实现.md` |
+| **软件 CCT 通道 / 白点跟随环境色温** | 🟡 | 已实现并跑通：摄像头估 CCT（重复性 ±25K）→ CoreGraphics 逐通道 gamma 白点平移，工具 `tools/alscct`；原生开关仍是 ❌ |
 | 开机 / 重启后首次登录取指纹 | ❌ | macOS 键盘解锁走 keybag/AKS，第三方指纹无解锁权限；**已放弃该项** |
 | GUI 管理员密码框填指纹 | ❌ | 密码在 PAM 之前就被收集，第三方无法拦截 |
 | VCN 硬件视频解码 | ❓ | TurboAPU 有 VCN 开关但本机未验证 |
@@ -74,7 +75,7 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 
 ## 还没实现的硬件（明确清单）
 
-1. **原生 True Tone（原彩显示）** — 本机 SFH 只给照度（lux），没有色温/色度通道；macOS 的 True Tone 还要求 `DisplayServices` 报告显示端支持（Apple 机型白名单 + CTS 传感器）。只能做「伪原彩」，见 `docs/ALS-自动亮度与TrueTone调研.md`。
+1. **原生 True Tone（原彩显示）** — 本机 SFH 只给照度（lux），没有色温/色度通道；macOS 的 True Tone 还要求 `DisplayServices` 报告显示端支持（Apple 机型白名单 + CTS 传感器）。等价效果已用「摄像头估 CCT + gamma 白点」实现（`tools/alscct`），但系统原生开关仍需 ❌。分析与方案见 `docs/CCT色温通道-硬件穷尽分析与实现.md`。
 2. **开机首次登录用指纹** — macOS 在登录窗之前就要解密 keybag，第三方传感器没有这条通路；用户已明确不做。
 3. **GUI 管理员授权框（SecurityAgent）自动填指纹** — 密码在 PAM 之前收集，只能走 `sudo` 侧。
 4. **VCN 硬件解码** — 未在本机验证；如需可试 TurboAPU 的 VCN 开关（`turboapu-vcn`）。
@@ -155,6 +156,8 @@ biometrickitd  TouchID state:3 - Active
 
 原彩（True Tone）的可做性与推荐方案见 `docs/ALS-自动亮度与TrueTone调研.md`。
 
+**CCT（色温）通道的硬件穷尽分析 + 已落地实现**见 [`docs/CCT色温通道-硬件穷尽分析与实现.md`](docs/CCT色温通道-硬件穷尽分析与实现.md)：SFH 只有 `0x10514 & 0x7FFF` 一个 lux 值（反汇编证据），ACPI 命名空间无环境光设备，唯一带 RGB 的器件是 UVC 摄像头；原型 `tools/alscct` 已完成 传感器→CCT→白点 三层闭环（`read` / `apply --cct` / `auto` / `reset`）。
+
 ## Boot-args
 
 ```
@@ -210,9 +213,12 @@ biometrickitd  TouchID state:3 - Active
 - [`docs/FPC1022-NativeTouchID-部署说明.md`](docs/FPC1022-NativeTouchID-部署说明.md) — 部署/回滚全流程
 - [`docs/FPC1022-Windows驱动逆向与优化.md`](docs/FPC1022-Windows驱动逆向与优化.md) — Windows 驱动逆向与匹配算法优化
 - [`docs/ALS-自动亮度与TrueTone调研.md`](docs/ALS-自动亮度与TrueTone调研.md) — 自动亮度根因、原彩可行性、可选项目
+- [`docs/CCT色温通道-硬件穷尽分析与实现.md`](docs/CCT色温通道-硬件穷尽分析与实现.md) — 全硬件穷尽分析、CCT 三条路线对比、GitHub 同类项目、`tools/alscct` 原型与实测
+- [`tools/alscct/`](tools/alscct/) — CCT 通道原型源码（`alscct.m`，无第三方依赖）
 
 ## 变更记录
 
+- **2027-01-02（CCT）**：新增 `tools/alscct` 原型：摄像头灰世界 → McCamy CCT（实测重复性 ±25K）→ `CGSetDisplayTransferByTable` 逐通道白点增益（写入/回读均验证）；SFH 只有 lux、ACPI 无 ALS 设备、摄像头为唯一 RGB 器件的证据链落成文档。
 - **2027-01-02**：EFI 全量刷新为本机当前状态；补回丢失的 `SSDT-ALS0.aml` 并在 `ACPI → Add` 启用；Touch ID（NativeTouchID 1.0.1 + FPC1022 后端）已在真机跑通录入/锁屏/唤醒，文档整章重写；新增 FP C1022 Windows 驱动逆向、ALS/原彩调研文档；TurboAPU 0.7.5 记录（旧文档里的 NootedRed/FeatureUnlock 已移除）。
 - **2027-01-01**：修复触摸板（`VoodooInput.kext` 补到 Kexts 顶层并加入 `Kernel → Add`）。
 - 更早：指纹旧用户态方案（`fpccap/fpcd/pam_fpc/FpcUnlock.app`），已废弃，见 `06_Fingerprint_FPC/README.md` 的「历史方案」一节。
