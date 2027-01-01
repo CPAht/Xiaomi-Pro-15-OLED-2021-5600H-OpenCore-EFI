@@ -68,7 +68,7 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 | **软件 CCT 通道 / 白点跟随环境色温** | 🟡 | 已实现并跑通：摄像头估 CCT（重复性 ±25K）→ CoreGraphics 逐通道 gamma 白点平移，工具 `tools/alscct`；原生开关仍是 ❌ |
 | 开机 / 重启后首次登录取指纹 | ❌ | macOS 键盘解锁走 keybag/AKS，第三方指纹无解锁权限；**已放弃该项** |
 | GUI 管理员密码框填指纹 | ❌ | 密码在 PAM 之前就被收集，第三方无法拦截 |
-| VCN 硬件视频解码 | ❓ | TurboAPU 有 VCN 开关但本机未验证 |
+| **VCN 硬件编解码** | ✅ | 实测 VCN 2.2 真在跑（`VCN0Dec` 计数器 5–18/轮）：H.264 硬解比软解快 24–34%；HEVC 硬解**比软解慢 13–20%**但省一半 CPU；硬编 1080p 200fps / 4K HEVC 38fps。4K60 HEVC 上不去（35–43fps）。见 `docs/VCN硬件编解码能力实测.md` |
 | HDMI 音频 / 外接显示 | ❓ | 缺外接屏，未验证 |
 
 图例：✅ 已验证 · 🟡 有条件可用 / 待验证 · ❌ 不可用 · ❓ 未测。
@@ -78,7 +78,7 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 1. **原生 True Tone（原彩显示）** — 本机 SFH 只给照度（lux），没有色温/色度通道；macOS 的 True Tone 还要求 `DisplayServices` 报告显示端支持（Apple 机型白名单 + CTS 传感器）。等价效果已用「摄像头估 CCT + gamma 白点」实现（`tools/alscct`），但系统原生开关仍需 ❌。分析与方案见 `docs/CCT色温通道-硬件穷尽分析与实现.md`。
 2. **开机首次登录用指纹** — macOS 在登录窗之前就要解密 keybag，第三方传感器没有这条通路；用户已明确不做。
 3. **GUI 管理员授权框（SecurityAgent）自动填指纹** — 密码在 PAM 之前收集，只能走 `sudo` 侧。
-4. **VCN 硬件解码** — 未在本机验证；如需可试 TurboAPU 的 VCN 开关（`turboapu-vcn`）。
+4. **4K60 HEVC 流畅播放** — VCN2 硬解 35fps、软解 43fps，都喂不满 60fps；这是 Renoir + 当前驱动的上限，不是可开关项。详见 `docs/VCN硬件编解码能力实测.md`。
 5. **HDMI 音频 / 外接显示输出** — 无外接屏，未验证。
 6. 读卡器等其他外设 — 本机无明显缺失项，未做专项验证。
 
@@ -215,9 +215,12 @@ biometrickitd  TouchID state:3 - Active
 - [`docs/ALS-自动亮度与TrueTone调研.md`](docs/ALS-自动亮度与TrueTone调研.md) — 自动亮度根因、原彩可行性、可选项目
 - [`docs/CCT色温通道-硬件穷尽分析与实现.md`](docs/CCT色温通道-硬件穷尽分析与实现.md) — 全硬件穷尽分析、CCT 三条路线对比、GitHub 同类项目、`tools/alscct` 原型与实测
 - [`tools/alscct/`](tools/alscct/) — CCT 通道原型源码（`alscct.m`，无第三方依赖）
+- [`docs/VCN硬件编解码能力实测.md`](docs/VCN硬件编解码能力实测.md) — VCN 硬解/硬编矩阵、`VCN0Dec` 计数器证据、可复现命令
+- [`tools/vcntest/`](tools/vcntest/) — VideoToolbox/VCN 测试台（`vcntest.m` + `vcnpoll.py`）
 
 ## 变更记录
 
+- **2027-01-02（VCN）**：新增 `tools/vcntest` 测试台，用 `HWChannel VCN0Dec/EncLLQ | Commands` 计数器实证 VCN 2.2 在干活：H.264 硬解 ×1.30–1.34、HEVC 硬解 ×0.80–0.87（省 CPU 但更慢）、硬编 1080p 200fps、4K HEVC 38fps。
 - **2027-01-02（CCT）**：新增 `tools/alscct` 原型：摄像头灰世界 → McCamy CCT（实测重复性 ±25K）→ `CGSetDisplayTransferByTable` 逐通道白点增益（写入/回读均验证）；SFH 只有 lux、ACPI 无 ALS 设备、摄像头为唯一 RGB 器件的证据链落成文档。
 - **2027-01-02**：EFI 全量刷新为本机当前状态；补回丢失的 `SSDT-ALS0.aml` 并在 `ACPI → Add` 启用；Touch ID（NativeTouchID 1.0.1 + FPC1022 后端）已在真机跑通录入/锁屏/唤醒，文档整章重写；新增 FP C1022 Windows 驱动逆向、ALS/原彩调研文档；TurboAPU 0.7.5 记录（旧文档里的 NootedRed/FeatureUnlock 已移除）。
 - **2027-01-01**：修复触摸板（`VoodooInput.kext` 补到 Kexts 顶层并加入 `Kernel → Add`）。
