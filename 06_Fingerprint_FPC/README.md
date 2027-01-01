@@ -77,6 +77,7 @@ sudo ntidctl status
 | `kFingerUpTimeoutMs` | 1500 | **400** |
 | arm profile | 默认 | **45/45/45**（`--arm-bench` 实测 45/45/45 与 30/30/30 各 10/10 成功） |
 | 匹配 | 8 份模板全扫 | 早退出，命中即返回（时延热点由 ~224 ms 降到局部扫描） |
+| 判定阈值 | 旧用户态方案 0.52 | `kDefaultThreshold = 0.36`（两者不可混用，`ntid_fpc_matcher.hpp:59`） |
 
 实测：录入 18 次采样质量 0.78–0.88 全通过，9 次匹配全命中 —— 所以「慢」不是指纹质量差，是链路时序。
 
@@ -93,7 +94,7 @@ kextstat | grep -i nativetouchid        # com.lzhoang2801.NativeTouchID (1.0.1)
 ```
 enroll: sample 6/6 quality=0.86 coverage=1.00
 match: uid=501 score=0.758 slot=0 zones=0x1ff zfrac=0.98 zmean=0.61 orient=2.1
-no match (score=0.41 < 0.52 orientReject=0 zfrac=0.12)
+no match (score=0.29 < 0.36 orientReject=0 zfrac=0.12)
 fpc1022 reinitialized            # 睡眠唤醒后重新初始化
 ```
 
