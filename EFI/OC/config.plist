@@ -18,7 +18,7 @@
 		<array>
 			<dict>
 				<key>Comment</key>
-				<string></string>
+				<string>ALS0 fake ambient light sensor (ACPI0008) for auto-brightness</string>
 				<key>Enabled</key>
 				<true/>
 				<key>Path</key>
@@ -80,6 +80,22 @@
 				<key>Path</key>
 				<string>SSDT-GPRW.aml</string>
 			</dict>
+			<dict>
+				<key>Comment</key>
+				<string>PTSWAK sleep/wake hook (calls ZPTS/ZWAK + EXT hooks, requires _PTS/_WAK renames)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>Path</key>
+				<string>SSDT-PTSWAK.aml</string>
+			</dict>
+			<dict>
+				<key>Comment</key>
+				<string>EXT3 wake lid status change - fixes AMD wake black screen (notify _SB.LID0)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>Path</key>
+				<string>SSDT-EXT3-WSC.aml</string>
+			</dict>
 		</array>
 		<key>Delete</key>
 		<array/>
@@ -95,7 +111,7 @@
 				<key>Count</key>
 				<integer>0</integer>
 				<key>Enabled</key>
-				<true/>
+				<false/>
 				<key>Find</key>
 				<data>
 				JV9TVEE=
@@ -135,7 +151,7 @@
 				<key>Count</key>
 				<integer>0</integer>
 				<key>Enabled</key>
-				<true/>
+				<false/>
 				<key>Find</key>
 				<data>
 				BF9DUlM=
@@ -404,6 +420,84 @@
 				RFNEVA==
 				</data>
 			</dict>
+			<dict>
+				<key>Base</key>
+				<string></string>
+				<key>BaseSkip</key>
+				<integer>0</integer>
+				<key>Comment</key>
+				<string>_PTS to ZPTS rename - requires SSDT-PTSWAK.aml</string>
+				<key>Count</key>
+				<integer>1</integer>
+				<key>Enabled</key>
+				<true/>
+				<key>Find</key>
+				<data>
+				X1BUUw==
+				</data>
+				<key>Limit</key>
+				<integer>0</integer>
+				<key>Mask</key>
+				<data>
+				</data>
+				<key>OemTableId</key>
+				<data>
+				</data>
+				<key>Replace</key>
+				<data>
+				WlBUUw==
+				</data>
+				<key>ReplaceMask</key>
+				<data>
+				</data>
+				<key>Skip</key>
+				<integer>0</integer>
+				<key>TableLength</key>
+				<integer>0</integer>
+				<key>TableSignature</key>
+				<data>
+				RFNEVA==
+				</data>
+			</dict>
+			<dict>
+				<key>Base</key>
+				<string></string>
+				<key>BaseSkip</key>
+				<integer>0</integer>
+				<key>Comment</key>
+				<string>_WAK to ZWAK rename - requires SSDT-PTSWAK.aml</string>
+				<key>Count</key>
+				<integer>1</integer>
+				<key>Enabled</key>
+				<true/>
+				<key>Find</key>
+				<data>
+				X1dBSw==
+				</data>
+				<key>Limit</key>
+				<integer>0</integer>
+				<key>Mask</key>
+				<data>
+				</data>
+				<key>OemTableId</key>
+				<data>
+				</data>
+				<key>Replace</key>
+				<data>
+				WldBSw==
+				</data>
+				<key>ReplaceMask</key>
+				<data>
+				</data>
+				<key>Skip</key>
+				<integer>0</integer>
+				<key>TableLength</key>
+				<integer>0</integer>
+				<key>TableSignature</key>
+				<data>
+				RFNEVA==
+				</data>
+			</dict>
 		</array>
 		<key>Quirks</key>
 		<dict>
@@ -484,7 +578,7 @@
 				<key>model</key>
 				<string>Wi-Fi 6E AX210</string>
 			</dict>
-			<key>PciRoot(0x1)/Pci(0x8,0x1)/Pci(0x0,0x0)</key>
+			<key>PciRoot(0x0)/Pci(0x8,0x1)/Pci(0x0,0x0)</key>
 			<dict>
 				<key>AAPL00,override-no-connect</key>
 				<data>
@@ -497,21 +591,9 @@
 				AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 				AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAtQ==
 				</data>
-				<key>CAIL_DisableCpPowerGating</key>
-				<integer>1</integer>
 				<key>CAIL_DisableDynamicGfxMGPowerGating</key>
 				<integer>1</integer>
 				<key>CAIL_DisableGfxCGPowerGating</key>
-				<integer>1</integer>
-				<key>CAIL_DisablePCIConfigAsicReset</key>
-				<integer>1</integer>
-				<key>CAIL_DisablePowerGating</key>
-				<integer>1</integer>
-				<key>CAIL_DisableRlcSmuPGHandshake</key>
-				<integer>1</integer>
-				<key>CAIL_DisableSAMUPowerGating</key>
-				<integer>1</integer>
-				<key>CAIL_DisableStaticGfxMGPowerGating</key>
 				<integer>1</integer>
 			</dict>
 			<key>PciRoot(0x1)/Pci(0x8,0x1)/Pci(0x0,0x6)</key>
@@ -546,6 +628,24 @@
 				<true/>
 				<key>ExecutablePath</key>
 				<string>Contents/MacOS/Lilu</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string></string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>Any</string>
+				<key>BundlePath</key>
+				<string>NativeTouchID.kext</string>
+				<key>Comment</key>
+				<string>V1.0.1-FPC1022</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/NativeTouchID</string>
 				<key>MaxKernel</key>
 				<string></string>
 				<key>MinKernel</key>
@@ -629,13 +729,13 @@
 				<key>Arch</key>
 				<string>Any</string>
 				<key>BundlePath</key>
-				<string>NootedRed.kext</string>
+				<string>TurboAPU.kext</string>
 				<key>Comment</key>
-				<string>V1.3.4</string>
+				<string>V0.7.5</string>
 				<key>Enabled</key>
 				<true/>
 				<key>ExecutablePath</key>
-				<string>Contents/MacOS/NootedRed</string>
+				<string>Contents/MacOS/TurboAPU</string>
 				<key>MaxKernel</key>
 				<string></string>
 				<key>MinKernel</key>
@@ -654,24 +754,6 @@
 				<true/>
 				<key>ExecutablePath</key>
 				<string>Contents/MacOS/AppleALC</string>
-				<key>MaxKernel</key>
-				<string></string>
-				<key>MinKernel</key>
-				<string></string>
-				<key>PlistPath</key>
-				<string>Contents/Info.plist</string>
-			</dict>
-			<dict>
-				<key>Arch</key>
-				<string>Any</string>
-				<key>BundlePath</key>
-				<string>FeatureUnlock.kext</string>
-				<key>Comment</key>
-				<string>V1.1.9</string>
-				<key>Enabled</key>
-				<true/>
-				<key>ExecutablePath</key>
-				<string>Contents/MacOS/FeatureUnlock</string>
 				<key>MaxKernel</key>
 				<string></string>
 				<key>MinKernel</key>
@@ -739,7 +821,7 @@
 				<key>BundlePath</key>
 				<string>AirportItlwm-Sequoia.kext</string>
 				<key>Comment</key>
-				<string>V2.4.0 | Intel AX210 WiFi — Sequoia branch (sequoia-vtd-1), macOS 15 only</string>
+				<string>V2.4.0 | Intel WiFi (0x2725) — Sequoia branch; 匹配表沿用本机完整 IOPCIMatch</string>
 				<key>Enabled</key>
 				<true/>
 				<key>ExecutablePath</key>
@@ -775,7 +857,7 @@
 				<key>BundlePath</key>
 				<string>IntelBluetoothFirmware.kext</string>
 				<key>Comment</key>
-				<string>V2.5.3 | lshbluesky V2.5.3</string>
+				<string>V2.5.0 | Intel BT firmware, lshbluesky fork; fixes BT sleep/wake recovery</string>
 				<key>Enabled</key>
 				<true/>
 				<key>ExecutablePath</key>
@@ -793,7 +875,7 @@
 				<key>BundlePath</key>
 				<string>IntelBTPatcher.kext</string>
 				<key>Comment</key>
-				<string>V2.5.3 | lshbluesky V2.5.3</string>
+				<string>V2.5.3 | lshbluesky fork, fixes BT sleep/wake recovery</string>
 				<key>Enabled</key>
 				<true/>
 				<key>ExecutablePath</key>
@@ -845,7 +927,7 @@
 				<key>Arch</key>
 				<string>Any</string>
 				<key>BundlePath</key>
-				<string>VoodooI2C.kext/Contents/PlugIns/VoodooInput.kext</string>
+				<string>VoodooInput.kext</string>
 				<key>Comment</key>
 				<string>V1.1.7</string>
 				<key>Enabled</key>
@@ -985,6 +1067,24 @@
 				<key>PlistPath</key>
 				<string>Contents/Info.plist</string>
 			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>Any</string>
+				<key>BundlePath</key>
+				<string>DirectHW.kext</string>
+				<key>Comment</key>
+				<string>V1.4 | DirectHW v1.4 SMU access (ryzenadj/zenmaster)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/DirectHW</string>
+				<key>MaxKernel</key>
+				<string></string>
+				<key>MinKernel</key>
+				<string></string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
 		</array>
 		<key>Block</key>
 		<array>
@@ -992,7 +1092,7 @@
 				<key>Arch</key>
 				<string>Any</string>
 				<key>Comment</key>
-				<string>Exclude AppleAHCIPort from kernel collection (no SATA disks)</string>
+				<string>SATA fix: Exclude AppleAHCIPort from kernel collection so empty PRT0 ports stop costing ~1065ms per wake (no SATA disks on this machine)</string>
 				<key>Enabled</key>
 				<true/>
 				<key>Identifier</key>
@@ -1992,7 +2092,7 @@
 				<key>Base</key>
 				<string>__ZN8AppleRTC18setupDateTimeAlarmEPK11RTCDateTime</string>
 				<key>Comment</key>
-				<string>Disable RTC wake scheduling</string>
+				<string>Disable RTC wake scheduling (kill Gauging DarkWake at source)</string>
 				<key>Count</key>
 				<integer>1</integer>
 				<key>Enabled</key>
@@ -2224,30 +2324,7 @@
 			<false/>
 		</dict>
 		<key>Tools</key>
-		<array>
-			<dict>
-				<key>Arguments</key>
-				<string></string>
-				<key>Auxiliary</key>
-				<true/>
-				<key>Comment</key>
-				<string>Not signed for security reasons</string>
-				<key>Enabled</key>
-				<true/>
-				<key>Flavour</key>
-				<string>Auto</string>
-				<key>FullNvramAccess</key>
-				<false/>
-				<key>Name</key>
-				<string>UEFI Shell</string>
-				<key>Path</key>
-				<string>OpenShell.efi</string>
-				<key>RealPath</key>
-				<false/>
-				<key>TextMode</key>
-				<false/>
-			</dict>
-		</array>
+		<array/>
 	</dict>
 	<key>NVRAM</key>
 	<dict>
@@ -2295,7 +2372,7 @@
 				AAAAAAAAAAAAAAAAAAA=
 				</data>
 				<key>boot-args</key>
-				<string>-FIPeriodic itlwm_he=1 -btlfxallowanyaddr -btlfxboardid -NRedOLED darkwake=0</string>
+				<string>-FIPeriodic itlwm_he=1 -btlfxallowanyaddr -taoled nvfb=1 nvfbheads=1</string>
 				<key>csr-active-config</key>
 				<data>
 				7w8AAA==
@@ -2485,18 +2562,6 @@
 				<false/>
 				<key>Path</key>
 				<string>OpenRuntime.efi</string>
-			</dict>
-			<dict>
-				<key>Arguments</key>
-				<string></string>
-				<key>Comment</key>
-				<string></string>
-				<key>Enabled</key>
-				<true/>
-				<key>LoadEarly</key>
-				<false/>
-				<key>Path</key>
-				<string>HfsPlus.efi</string>
 			</dict>
 			<dict>
 				<key>Arguments</key>

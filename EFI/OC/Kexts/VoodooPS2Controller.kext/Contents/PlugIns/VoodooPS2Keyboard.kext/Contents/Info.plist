@@ -284,6 +284,7 @@
 					<key>Custom ADB Map</key>
 					<array>
 						<string>;Items must be strings in the form of scanfrom=adbto (in hex)</string>
+						<string>e072=6e;Xiaomi AI/Siri key (was DEADKEY 0x80) -> App context menu key, Karabiner maps to Siri</string>
 					</array>
 					<key>Custom PS2 Map</key>
 					<array>
@@ -294,7 +295,7 @@
 					<key>HIDF12EjectDelay</key>
 					<integer>250</integer>
 					<key>LogScanCodes</key>
-					<integer>0</integer>
+					<integer>1</integer>
 					<key>Make Application key into Apple Fn key</key>
 					<false/>
 					<key>Make Application key into right windows</key>
