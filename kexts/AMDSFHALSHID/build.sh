@@ -1,0 +1,37 @@
+#!/bin/bash
+# 构建 AMDSFHALSHID.kext —— 不依赖 Xcode 工程，只用 clang + MacKernelSDK。
+# 产出：build/AMDSFHALSHID.kext（KEXTBUNDLE Mach-O，含手工 kmod_info，已 ad-hoc 签名）
+set -euo pipefail
+cd "$(dirname "$0")"
+
+KSDK="${KSDK:-/Users/ht/MacKernelSDK}"
+[ -d "$KSDK/Headers" ] || { echo "找不到 MacKernelSDK：$KSDK"; exit 1; }
+SDK="$(xcrun --sdk macosx --show-sdk-path)"
+
+CFLAGS=(-arch x86_64 -nostdinc -fno-builtin -I"$KSDK/Headers" -I"$SDK/usr/include"
+        -D__KERNEL__ -DKERNEL -DKERNEL_PRIVATE)
+CXXFLAGS=("${CFLAGS[@]}" -std=c++17 -fapple-kext -fno-rtti -fno-exceptions -fno-common -nostdinc++)
+
+mkdir -p build
+echo "[1/4] 编译 AMDSFHALSHID.cpp"
+clang++ "${CXXFLAGS[@]}" -c src/AMDSFHALSHID.cpp -o build/AMDSFHALSHID.o
+
+echo "[2/4] 编译 kmod_info.c"
+clang "${CFLAGS[@]}" -x c -std=gnu11 -c src/kmod_info.c -o build/kmod_info.o
+
+echo "[3/4] 链接 KEXTBUNDLE"
+clang++ -arch x86_64 -nostdlib -Wl,-kext -Wl,-undefined,dynamic_lookup -Wl,-no_pie \
+    -o build/AMDSFHALSHID \
+    build/kmod_info.o build/AMDSFHALSHID.o \
+    -L"$KSDK/Library/x86_64" -lkmod \
+    -L"$KSDK/Library/universal" -lkmodc++
+
+echo "[4/4] 打包 .kext 并 ad-hoc 签名"
+rm -rf build/AMDSFHALSHID.kext
+mkdir -p build/AMDSFHALSHID.kext/Contents/MacOS
+cp Info.plist build/AMDSFHALSHID.kext/Contents/
+cp build/AMDSFHALSHID build/AMDSFHALSHID.kext/Contents/MacOS/AMDSFHALSHID
+codesign -s - -f --deep build/AMDSFHALSHID.kext
+
+echo "完成：build/AMDSFHALSHID.kext"
+otool -hv build/AMDSFHALSHID.kext/Contents/MacOS/AMDSFHALSHID | tail -1

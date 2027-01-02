@@ -64,22 +64,21 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 | 摄像头 | ✅ | XiaoMi Webcam（UVC 免驱） |
 | 环境光照度传感器 | ✅ | 硬件读数真实变化（10→11 lux），SMC `ALV0` 通路已建 |
 | 自动亮度（系统「自动调节亮度」） | 🟡 | 需要 ACPI0008 设备 + SMC `ALV0` 同时在线；`SSDT-ALS0` 已于 2027-01-02 补回 EFI，**待重启验证** |
-| 原生原彩显示（True Tone） | ❌ | `DisplayServices` 不认为本机屏支持原彩，系统开关不可能出现；硬件缺 CCT 通道，详见 `docs/CCT色温通道-硬件穷尽分析与实现.md` |
-| **软件 CCT 通道 / 白点跟随环境色温** | 🟡 | 已实现并跑通：摄像头估 CCT（重复性 ±25K）→ CoreGraphics 逐通道 gamma 白点平移，工具 `tools/alscct`；原生开关仍是 ❌ |
+| 原生原彩显示（True Tone） | 🟡 | 链路已逆向清楚：不需要伪造 `DisplayServices` 能力位，只要 ALS 以 `IOHIDEventService`（0xFF00/4）+ `crgb=1` + XYZ/CCT 事件上报。kext `AMDSFHALSHID` 已构建（`kexts/AMDSFHALSHID/`），**待上机加载验证**；详见 `docs/原彩逆向-一加平板2Pro项目分析与本机复用方案.md` |
+| **软件 CCT 通道 / 白点跟随环境色温** | 🟡 | 已实现并跑通：摄像头估 CCT（重复性 ±25K）→ CoreGraphics 逐通道 gamma 白点平移，工具 `tools/alscct`；它同时充任原生原彩链路的「色温源」（写入 kext 的 `hw.alscct`） |
 | 开机 / 重启后首次登录取指纹 | ❌ | macOS 键盘解锁走 keybag/AKS，第三方指纹无解锁权限；**已放弃该项** |
 | GUI 管理员密码框填指纹 | ❌ | 密码在 PAM 之前就被收集，第三方无法拦截 |
 | **VCN 硬件编解码** | ✅ | 实测 VCN 2.2 真在跑（`VCN0Dec` 计数器 5–18/轮）：H.264 硬解比软解快 24–34%；HEVC 硬解**比软解慢 13–20%**但省一半 CPU；硬编 1080p 200fps / 4K HEVC 38fps。4K60 HEVC 上不去（35–43fps）。见 `docs/VCN硬件编解码能力实测.md` |
-| HDMI 音频 / 外接显示 | ❓ | 缺外接屏，未验证 |
+| HDMI 音频 / 外接显示 | ✅ | 用户实机确认：外接显示 + HDMI 音频均正常 |
 
 图例：✅ 已验证 · 🟡 有条件可用 / 待验证 · ❌ 不可用 · ❓ 未测。
 
 ## 还没实现的硬件（明确清单）
 
-1. **原生 True Tone（原彩显示）** — 本机 SFH 只给照度（lux），没有色温/色度通道；macOS 的 True Tone 还要求 `DisplayServices` 报告显示端支持（Apple 机型白名单 + CTS 传感器）。等价效果已用「摄像头估 CCT + gamma 白点」实现（`tools/alscct`），但系统原生开关仍需 ❌。分析与方案见 `docs/CCT色温通道-硬件穷尽分析与实现.md`。
+1. **原生 True Tone（原彩显示）** — 结论已修正：`DisplayServices` 白名单不是障碍，CoreBrightness 只认「ALS HID 事件里带颜色」。本机 SFH 仅给 lux，色温由 `tools/alscct`（摄像头）提供，两者合成后经 kext `AMDSFHALSHID`（用法页 0xFF00/4 + `crgb=1` + XYZ 事件 + CCT 字段）上报。kext 已能编译/打包/签名，**尚未 `kmutil load` 实机验证**；Intel + `MacBookPro16,2` 是否同样吃 `crgb` 是唯一待验证点。详见 `docs/原彩逆向-一加平板2Pro项目分析与本机复用方案.md`。
 2. **开机首次登录用指纹** — macOS 在登录窗之前就要解密 keybag，第三方传感器没有这条通路；用户已明确不做。
 3. **GUI 管理员授权框（SecurityAgent）自动填指纹** — 密码在 PAM 之前收集，只能走 `sudo` 侧。
 4. **4K60 HEVC 流畅播放** — VCN2 硬解 35fps、软解 43fps，都喂不满 60fps；这是 Renoir + 当前驱动的上限，不是可开关项。详见 `docs/VCN硬件编解码能力实测.md`。
-5. **HDMI 音频 / 外接显示输出** — 无外接屏，未验证。
 6. 读卡器等其他外设 — 本机无明显缺失项，未做专项验证。
 
 ## 指纹：原生 Touch ID（FPC 1022）
@@ -217,9 +216,12 @@ biometrickitd  TouchID state:3 - Active
 - [`tools/alscct/`](tools/alscct/) — CCT 通道原型源码（`alscct.m`，无第三方依赖）
 - [`docs/VCN硬件编解码能力实测.md`](docs/VCN硬件编解码能力实测.md) — VCN 硬解/硬编矩阵、`VCN0Dec` 计数器证据、可复现命令
 - [`tools/vcntest/`](tools/vcntest/) — VideoToolbox/VCN 测试台（`vcntest.m` + `vcnpoll.py`）
+- [`docs/原彩逆向-一加平板2Pro项目分析与本机复用方案.md`](docs/原彩逆向-一加平板2Pro项目分析与本机复用方案.md) — 一加平板原彩链路全逆向（用法页/`crgb`/XYZ/CCT 常量/色温换算）、可复用件盘点、本机三层方案
+- [`kexts/AMDSFHALSHID/`](kexts/AMDSFHALSHID/) — 原生 ALS 事件服务 kext（源码 + `build.sh` + 安装/卸载脚本）
 
 ## 变更记录
 
+- **2027-01-02（原彩逆向）**：逆向 `yzddmr6/onepluspad-2pro-macos`，锁定原生原彩的真实链路——`IOHIDEventService`（用法页 0xFF00 / 用法 4）+ `setProperty("crgb", 1, 32)` + `kIOHIDEventColorSpaceXYZ` 的 XYZ 事件 + `base|10` 色温字段，CoreBrightness 不再需要 `DisplayServices` 能力位；Krystek 1985 色温→XYZ 公式一并复用。产出 `kexts/AMDSFHALSHID`（可编译、可打包、ad-hoc 签名，`_kmod_info` 与系统现成 kext 逐字节对齐），待实机加载验证。
 - **2027-01-02（VCN）**：新增 `tools/vcntest` 测试台，用 `HWChannel VCN0Dec/EncLLQ | Commands` 计数器实证 VCN 2.2 在干活：H.264 硬解 ×1.30–1.34、HEVC 硬解 ×0.80–0.87（省 CPU 但更慢）、硬编 1080p 200fps、4K HEVC 38fps。
 - **2027-01-02（CCT）**：新增 `tools/alscct` 原型：摄像头灰世界 → McCamy CCT（实测重复性 ±25K）→ `CGSetDisplayTransferByTable` 逐通道白点增益（写入/回读均验证）；SFH 只有 lux、ACPI 无 ALS 设备、摄像头为唯一 RGB 器件的证据链落成文档。
 - **2027-01-02**：EFI 全量刷新为本机当前状态；补回丢失的 `SSDT-ALS0.aml` 并在 `ACPI → Add` 启用；Touch ID（NativeTouchID 1.0.1 + FPC1022 后端）已在真机跑通录入/锁屏/唤醒，文档整章重写；新增 FP C1022 Windows 驱动逆向、ALS/原彩调研文档；TurboAPU 0.7.5 记录（旧文档里的 NootedRed/FeatureUnlock 已移除）。
