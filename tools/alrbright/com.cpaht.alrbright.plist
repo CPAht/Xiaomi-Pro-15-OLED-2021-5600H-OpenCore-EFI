@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 可选：让自动亮度常驻（默认不安装）。
+     安装：cp 本文件 ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.cpaht.alrbright.plist
+     卸载：launchctl unload ~/Library/LaunchAgents/com.cpaht.alrbright.plist && rm ~/Library/LaunchAgents/com.cpaht.alrbright.plist
+     注意：路径写死为本仓库位置，移动仓库后要改 WorkingDirectory/ProgramArguments。 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.cpaht.alrbright</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/ht/WorkBuddy/efi-pro15/tools/alrbright/alrbright.sh</string>
+    <string>--apply</string>
+    <string>--watch</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/alrbright.log</string>
+  <key>StandardErrorPath</key><string>/tmp/alrbright.err</string>
+</dict>
+</plist>
