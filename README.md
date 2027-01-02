@@ -60,6 +60,8 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 | 蓝牙 + 唤醒恢复 | ✅ | Intel Bluetooth 三件套（lshbluesky fork） |
 | 键盘 / I2C 触摸板 | ✅ | VoodooPS2 2.3.8 + VoodooI2C 2.9.1 + VoodooInput 1.1.7 |
 | 电池 / SMC 键 | ✅ | VirtualSMC + SMCBatteryManager |
+| **HID 传感器服务（温度/电压/电流）** | 🟡 | 新 kext `AMDHIDSensors`：CPU 温度（AMD SMN THM 寄存器）、电池电压/电流/温度，按 Apple `0xFF00/5`、`0xFF08/2·3` 的用法页发布成原生 `IOHIDEventService`，第三方 app 可直读；**已注入 EFI，待重启验证**。见 `docs/HID传感器与背光标定-实现说明.md` |
+| **内屏背光标定（nits 元数据）** | 🟡 | 同一 kext 给 `AppleBacklightDisplay` 补 `backlight-calibration-parameters` / `backlight-marketing-table` / `Lmin|Lmid|LmaxProduct`（2/200/400 nits，16.16），**不接管亮度**；待重启验证 |
 | S3 睡眠、开盖唤醒 | ✅ | SSDT-GPRW 白名单 + SSDT-EXT3-WSC |
 | 摄像头 | ✅ | XiaoMi Webcam（UVC 免驱） |
 | 环境光照度传感器 | ✅ | 硬件读数真实变化（10→11 lux），SMC `ALV0` 通路已建 |
@@ -218,9 +220,12 @@ biometrickitd  TouchID state:3 - Active
 - [`tools/vcntest/`](tools/vcntest/) — VideoToolbox/VCN 测试台（`vcntest.m` + `vcnpoll.py`）
 - [`docs/原彩逆向-一加平板2Pro项目分析与本机复用方案.md`](docs/原彩逆向-一加平板2Pro项目分析与本机复用方案.md) — 一加平板原彩链路全逆向（用法页/`crgb`/XYZ/CCT 常量/色温换算）、可复用件盘点、本机三层方案
 - [`kexts/AMDSFHALSHID/`](kexts/AMDSFHALSHID/) — 原生 ALS 事件服务 kext（源码 + `build.sh` + 安装/卸载脚本）
+- [`docs/HID传感器与背光标定-实现说明.md`](docs/HID传感器与背光标定-实现说明.md) — HID 传感器服务协议（用法页/事件/读数换算）、AMD SMN 温度来源、CoreBrightness 背光标定、验证与回滚
+- [`kexts/AMDHIDSensors/`](kexts/AMDHIDSensors/) — HID 传感器 + 背光标定 kext（源码 + `build.sh` + 装卸脚本）
 
 ## 变更记录
 
+- **2027-01-02（HID 传感器 / 背光标定）**：新增 `kexts/AMDHIDSensors`——移植一加项目 `Sm8750HidSensor.h` 的发布模式（读数走注册表属性、服务按需读），把 CPU 温度（AMD SMN `0x00059800`，经主桥 0xB8/0xBC）、电池电压/电流/温度发布为原生 HID 传感器服务（`0xFF00/5`、`0xFF08/2`、`0xFF08/3`）；并按 `Sm8750BacklightProperties.h` 的 `publishCalibration` 给内屏补 2/200/400 nits 标定元数据（不接管亮度）。已注入 EFI，待重启验证。
 - **2027-01-02（原彩逆向）**：逆向 `yzddmr6/onepluspad-2pro-macos`，锁定原生原彩的真实链路——`IOHIDEventService`（用法页 0xFF00 / 用法 4）+ `setProperty("crgb", 1, 32)` + `kIOHIDEventColorSpaceXYZ` 的 XYZ 事件 + `base|10` 色温字段，CoreBrightness 不再需要 `DisplayServices` 能力位；Krystek 1985 色温→XYZ 公式一并复用。产出 `kexts/AMDSFHALSHID`（可编译、可打包、ad-hoc 签名，`_kmod_info` 与系统现成 kext 逐字节对齐），待实机加载验证。
 - **2027-01-02（VCN）**：新增 `tools/vcntest` 测试台，用 `HWChannel VCN0Dec/EncLLQ | Commands` 计数器实证 VCN 2.2 在干活：H.264 硬解 ×1.30–1.34、HEVC 硬解 ×0.80–0.87（省 CPU 但更慢）、硬编 1080p 200fps、4K HEVC 38fps。
 - **2027-01-02（CCT）**：新增 `tools/alscct` 原型：摄像头灰世界 → McCamy CCT（实测重复性 ±25K）→ `CGSetDisplayTransferByTable` 逐通道白点增益（写入/回读均验证）；SFH 只有 lux、ACPI 无 ALS 设备、摄像头为唯一 RGB 器件的证据链落成文档。
