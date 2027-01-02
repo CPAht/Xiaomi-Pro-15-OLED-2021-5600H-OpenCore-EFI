@@ -62,7 +62,7 @@ OpenCore boot EFI for the **Xiaomi Notebook Pro 15 OLED 2021** (TM2107 / Timi A3
 | 电池 / SMC 键 | ✅ | VirtualSMC + SMCBatteryManager |
 | **HID 传感器服务（温度/电压/电流）** | 🟡 | 新 kext `AMDHIDSensors`：CPU 温度（AMD SMN THM 寄存器）、电池电压/电流/温度，按 Apple `0xFF00/5`、`0xFF08/2·3` 的用法页发布成原生 `IOHIDEventService`，第三方 app 可直读；**已注入 EFI，待重启验证**。见 `docs/HID传感器与背光标定-实现说明.md` |
 | **内屏背光标定（nits 元数据）** | 🟡 | 同一 kext 给 `AppleBacklightDisplay` 补 `backlight-calibration-parameters` / `backlight-marketing-table` / `Lmin|Lmid|LmaxProduct`（2/200/400 nits，16.16），**不接管亮度**；待重启验证 |
-| **自动亮度（真实 ALR 曲线）** | 🟡 | 从本机 Windows 注册表解出厂商曲线 `0 lux→20%`、`101→50%`、`201→80%`、`901→100%`，配 `CRI=3000 ms / CS=50%` 步进；`tools/alrbright/` 读 `Ampersand,Lux` 后经 `DisplayServices` 调亮度（不碰 `IODisplayParameters`）。**默认不自动启用**，`--apply --watch` 才跟随。见 `docs/Windows电源驱动与系统报告-对照本机落地清单.md` |
+| **自动亮度（真实 ALR 曲线）** | ✅ | 从本机 Windows 注册表解出厂商曲线 `0 lux→20%`、`101→50%`、`201→80%`、`901→100%`，配 `CRI=3000 ms / CS=50%` 步进；`tools/alrbright/` 读 `Ampersand,Lux` 后经 **IOKit `IODisplaySetFloatParameter`** 调亮度（实测 DisplayServices 路径会被 AppleBacklight probe/restore 在 6 秒内拉回启动值，已弃用）。**已启用常驻**（LaunchAgent，手调亮度自动让位 30 分钟）。见 `docs/Windows电源驱动与系统报告-对照本机落地清单.md` |
 | S3 睡眠、开盖唤醒 | ✅ | SSDT-GPRW 白名单 + SSDT-EXT3-WSC |
 | 摄像头 | ✅ | XiaoMi Webcam（UVC 免驱） |
 | 环境光照度传感器 | ✅ | 硬件读数真实变化（10→11 lux），SMC `ALV0` 通路已建 |
@@ -227,6 +227,8 @@ biometrickitd  TouchID state:3 - Active
 - [`tools/alrbright/`](tools/alrbright/) — 自动亮度：`alrset`（DisplayServices 亮度读写）+ `alrbright.sh`（ALS lux → ALR 曲线 → 渐进调光）+ 可选 LaunchAgent
 
 ## 变更记录
+
+- **2027-01-02（自动亮度已启用）**：`tools/alrbright` 改用 IOKit 亮度通路并装上 LaunchAgent 常驻；实测 lux 43 → 33% 亮度稳定跟随，手动调亮度会暂停 30 分钟/光线变化 ±25% 后恢复。
 
 - **2027-01-02（Windows 材料对照 / 自动亮度曲线）**：解出 `电源驱动` 里 `ALRPoints.reg` 的厂商自适应亮度曲线（0/101/201/901 lux → 20/50/80/100%）与节奏参数（CRI 3000 ms、CS 50%），新增 `tools/alrbright`——`alrset` 经 DisplayServices 读写内屏亮度、`alrbright.sh` 按曲线渐进跟随，实测读 `0.8401`、写 1:1 生效、`lux=42 → 32.5%`；默认只算不改。同时核对 `xm系统报告`：SSDT/ACPI 补丁与 EFI 等价覆盖（无需补）、夜间省电指南已落地 90%（FeatureFlags 已于 11-25 生效、pmset 已优化、内核已有 Disable RTC wake scheduling），实际唤醒源是 USB 2.4G 接收器的 HID 活动；面板确认 `SAMSUNG ATNA56XG04-0`，背光标定 nits 假设成立。
 - **2027-01-02（HID 传感器 / 背光标定）**：新增 `kexts/AMDHIDSensors`——移植一加项目 `Sm8750HidSensor.h` 的发布模式（读数走注册表属性、服务按需读），把 CPU 温度（AMD SMN `0x00059800`，经主桥 0xB8/0xBC）、电池电压/电流/温度发布为原生 HID 传感器服务（`0xFF00/5`、`0xFF08/2`、`0xFF08/3`）；并按 `Sm8750BacklightProperties.h` 的 `publishCalibration` 给内屏补 2/200/400 nits 标定元数据（不接管亮度）。已注入 EFI，待重启验证。

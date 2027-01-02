@@ -85,29 +85,33 @@ Kernel Assertions: USB  → owner=USB2.0 Hub / USB3.0 Hub / USB Receiver / Andro
 
 - 映射：`ALRPoints.reg` 的 4 个点（厂商/系统标定值，不是拍脑袋）；
 - 节奏：同一注册表的 `CRI=3000`（3 秒响应时间）、`CS=50`（每步走剩余差的 50%，即平滑而非跳变）；
-- 通道：`DisplayServices` 私有 API `DisplayServicesSetBrightness`，走系统亮度通路，**不碰 `IODisplayParameters`，不和 `AppleBacklightDisplay` 抢活**。
+- 通道：**IOKit 正规通路** `IODisplayConnect → IODisplaySetFloatParameter(kIODisplayBrightnessKey)`，把值提交给 `AppleBacklight` 的参数处理器，不自己接管背光。
 
 ### 已实现（`tools/alrbright/`）
 
 | 文件 | 作用 |
 | --- | --- |
-| `alrset.c` → `alrset` | 读/写主屏亮度（`DisplayServicesGet/SetBrightness`），失败返回非 0 |
+| `alrset_io.c` → `alrset_io` | **主用**：`IODisplayConnect` + `IODisplaySetFloatParameter` 读/写亮度，写入会落盘、稳定 |
+| `alrset.c` → `alrset` | 诊断用：`DisplayServicesGet/SetBrightness`。**不要拿它读写亮度**（原因见下方实测） |
 | `alrbright.sh` | 读 `Ampersand,Lux` → 按 ALR 曲线算目标 → 按 CRI/CS 渐进逼近；`--dry` 只算、`--apply` 立即调、`--apply --watch` 常驻跟随 |
 | `build.sh` | 编译 `alrset`（用 `xcrun --show-sdk-path`，无需 Xcode 工程） |
 | `com.cpaht.alrbright.plist` | 可选 LaunchAgent（**不自动安装**，需要时手动 `launchctl load`） |
 
-实测记录：
+实测记录（含一次踩坑与修正）：
 
 ```
-$ ./build.sh            → 构建完成: tools/alrbright/alrset
-$ ./alrset              → 0.8401            # 读当前亮度成功
-$ ./alrset 0.8401       → set 0.840 -> get 0.8401   # 写通道 1:1 生效、系统自带渐变
-$ ./alrbright.sh --dry  → lux=42    → 目标亮度 32.5%（当前 0.8146）
+# ① 曲线侧
+$ ./alrbright.sh --dry   → lux=42 → 目标亮度 32.5%（当时实际 81.5%）
+#    这就是「自动亮度从来没生效」的量化证据：按厂商曲线该是 33%，实际 81%
+
+# ② 通道侧（关键发现）
+$ ./alrset 0.35 ; 每秒读 → 0.3838 / 0.6426 / 0.7755 / 0.7874 / 0.7942 / 0.8044
+#    DisplayServices 写入后，AppleBacklight 的 probe/restore 在 6 秒内把亮度拉回 ~0.80（启动亮度）
+$ ./alrset_io 0.35 ; 每秒读 → 0.3496 恒定，连续 60 秒不动
+#    IOKit 通路写入即提交到参数处理器，稳定不回弹
 ```
 
-即：按本机 Windows 的标定，当前环境光（42 lux）对应 32.5% 亮度；而此刻屏幕实际是 81.5%——这就是「自动亮度从来没生效」的量化证据。
-
-**没有自动启用**：`--apply` 会把屏幕从 81.5% 压到 32.5%，属于行为级改动，交给你决定什么时候开。
+**踩坑结论（重要）**：`DisplayServicesSetBrightness` 在本机只是「临时覆盖」，`AppleBacklightDisplay` 的 `probe/restore`（`AppleRestoreBacklight`、`ApplePanelRawBrightness`）会把亮度拉回启动值；而且 DisplayServices 内部还有一份自己的「用户亮度」模型，**读一下它就可能把旧值（如 0.95）重新推回屏幕**。所以最终实现只用 IOKit 通路，`alrset` 仅留作诊断对比。
 
 ---
 
@@ -123,7 +127,7 @@ $ ./alrbright.sh --dry  → lux=42    → 目标亮度 32.5%（当前 0.8146）
 ## 六、还剩什么没做（优先级）
 
 1. **验证上一轮两个 kext**（`AMDSFHALSHID` 原彩、`AMDHIDSensors` 传感器+背光标定）——需一次重启，重启后按各自文档的三条命令核对。
-2. **ALR 自动亮度开关**：想用就 `./alrbright.sh --apply --watch`，或装 LaunchAgent 常驻；不想被自动调亮度就保持现在（手动）。
+2. **ALR 自动亮度**：**已启用并常驻**（`~/Library/LaunchAgents/com.cpaht.alrbright.plist`，`launchctl list` 可见）。手动调亮度会被识别，自动暂停 30 分钟或光线变化 ±25% 后接管回来自动跟随。停用：`launchctl bootout gui/$(id -u)/com.cpaht.alrbright`。
 3. **唤醒源**：拔接收器做一晚对照（零成本、可逆）。
 4. **原彩开关**：等第 1 项的 `crgb`/0xFF00/4 服务上线后，看系统设置是否出现「原彩显示」；不出现再查 `CoreBrightness` 是否枚举到该服务。
 
