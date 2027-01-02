@@ -23,7 +23,8 @@
 #include <IOKit/hid/IOHIDEventService.h>
 #include <IOKit/hid/IOHIDEvent.h>
 #include <IOKit/hid/IOHIDEventTypes.h>
-#include <sys/sysctl.h>
+#include <sys/vnode.h>
+#include <sys/uio.h>
 
 #ifndef kIOHIDEventFieldAmbientLightColorTemperature
 // 与 oneplus 项目补的常量一致：kIOHIDEventTypeAmbientLightSensor << 16 | 10
@@ -34,12 +35,35 @@ static const IOHIDEventField kIOHIDEventFieldAmbientLightColorTemperature =
 #define kAlsTickMs        500      /* 与 SFH 的 500ms 融合 tick 对齐 */
 #define kAlsDefaultKelvin 6500     /* 还没拿到色温时用中性白点，屏幕不变色 */
 
-static int gAlsCctKelvin = kAlsDefaultKelvin;   /* user space: sysctl -w hw.alscct=5000 */
+/* 色温来源：用户态（tools/alscct）把估到的开尔文整数写进这个文件。
+ * 不用 sysctl 是因为 hw 节点表 sysctl__hw_children 不向第三方 kext 导出符号
+ * （kmutil load 实测：Failed to bind '_sysctl__hw_children'）。 */
+#define kAlsCctPath "/var/tmp/als-cct"
+static int gAlsCctKelvin = kAlsDefaultKelvin;
 
-SYSCTL_DECL(_hw);
-static struct sysctl_oid gAlsCctOid = SYSCTL_STRUCT_INIT(
-    _hw, OID_AUTO, alscct, CTLTYPE_INT | CTLFLAG_RW, &gAlsCctKelvin, 0,
-    sysctl_handle_int, "I", "Ambient light colour temperature in kelvin (AMDSFHALSHID)");
+/* 从 /var/tmp/als-cct 读一个十进制整数（开尔文）。文件不存在或读失败时返回 0。 */
+static int readCctFile()
+{
+    vnode_t vp = NULLVP;
+    vfs_context_t ctx = vfs_context_current();
+    char buf[16];
+    int kelvin = 0;
+
+    if (vnode_lookup(kAlsCctPath, 0, &vp, ctx) != 0 || vp == NULLVP) return 0;
+
+    memset(buf, 0, sizeof buf);
+    uio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);
+    if (uio) {
+        uio_addiov(uio, CAST_USER_ADDR_T(buf), sizeof buf - 1);
+        if (VNOP_READ(vp, uio, 0, ctx) == 0) {
+            for (int i = 0; i < (int)sizeof buf && buf[i] >= '0' && buf[i] <= '9'; ++i)
+                kelvin = kelvin * 10 + (buf[i] - '0');
+        }
+        uio_free(uio);
+    }
+    vnode_put(vp);
+    return kelvin;
+}
 
 /* 色温 → CIE 1931 XYZ（Y 为 lux）：Krystek 1985 对普朗克轨迹 u,v 的拟合，
  * 与 oneplus 项目 SensorsColour.h 同一套公式。 */
@@ -175,6 +199,8 @@ void AMDSFHALSHID::timerFired(OSObject *owner, IOTimerEventSource *)
 
     if (!self->fSfh) self->lookupSfh();          /* SFH 晚到就每 tick 试一次 */
     self->fLux = self->readLux();
+    const int kelvin = readCctFile();
+    if (kelvin >= 1000 && kelvin <= 15000) gAlsCctKelvin = kelvin;
     self->setProperty("AMDSFHALSHIDLux", uint64_t(self->fLux), 32);
     self->setProperty("AMDSFHALSHIDKelvin", uint64_t(gAlsCctKelvin), 32);
 
@@ -227,7 +253,6 @@ bool AMDSFHALSHID::handleStart(IOService *provider)
         return false;
     }
 
-    sysctl_register_oid(&gAlsCctOid);
 
     lookupSfh();
     fLux = readLux();
@@ -245,7 +270,6 @@ void AMDSFHALSHID::handleStop(IOService *provider)
         fTimer = NULL;
     }
     OSSafeReleaseNULL(fWorkLoop);
-    sysctl_unregister_oid(&gAlsCctOid);
     IOHIDEventService::handleStop(provider);
 }
 

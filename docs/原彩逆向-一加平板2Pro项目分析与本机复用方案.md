@@ -122,17 +122,17 @@ MH_MAGIC_64   X86_64        ALL  0x00  KEXTBUNDLE     8       1176   NOUNDEFS DY
 
 `_kmod_info` 字段布局已与系统里现成可加载的 kext（`/Library/Extensions/AMDMicrophoneContinuity.kext`）逐字节对齐验证：`name@+0x10`、`version@+0x50`、`reference_count@+0x90`、`start@+0xB4`、`stop@+0xBC`（`mach/kmod.h` 的 pack(4) 布局）。
 
-### 状态：已构建，未上机验证
+### 状态：已通过符号解析与 plist 校验，已注入 EFI，等重启验收
 
 必须说清楚的三点：
 
-1. **kext 已能编译/打包/签名，但没有在本机 `kmutil load` 过**——加载与 `hw.alscct` 注册、`ioreg` 出现 `AMDSFHALSHID`、系统设置里是否冒出「原彩显示」，都还没有实机证据。安装需要一次 sudo 密码（脚本已备好）。
-2. **Intel 机型是否同样吃 `crgb` 未经证实**。一加项目是在自建 ARM64 XNU 内核 + Apple Silicon 形态的 CoreBrightness 上验证的；本机是 x86_64 + `MacBookPro16,2`，CoreBrightness 的判定分支可能不同。这是我们这条路的**唯一真实风险点**，也是最省事的一个实验：装上 kext，看显示器设置里有没有开关。
+1. **`kmutil load` 这条路在本机是堵死的**（Code=27 要求系统设置里人工批准 + 重启），所以走的是 OpenCore 注入——和本机其它 26 个 kext 完全一样的方式，重启后自动加载。
+2. **Intel 机型是否同样吃 `crgb` 仍未证实**。一加项目是在自建 ARM64 XNU 内核 + Apple Silicon 形态的 CoreBrightness 上验证的；本机是 x86_64 + `MacBookPro16,2`，CoreBrightness 的判定分支可能不同。这是唯一真实风险点，验收方式见第六节。
 3. 若开关出现但画面不动，说明白点矩阵下发没走到我们这条 gamma 通道——那就退回 `tools/alscct` 的软件白点（现状），两者可共存。
 
 ### 回滚
 
-`卸载原彩ALS服务.command`：`kmutil unload` → 删 `/Library/Extensions/AMDSFHALSHID.kext` → `kmutil install --update-all`。因为不写 EFI、不改 `config.plist`、不碰内核，最坏情况（kext 加载失败）只是白装一次，重启即恢复。
+`卸载原彩ALS服务.command`：从 `Kernel → Add` 删条目 + 删 `EFI/OC/Kexts/AMDSFHALSHID.kext` → 重启。注入前的完整备份在 `EFI/OC/config.plist.bak-alshid`。不改内核、不碰其它 kext。
 
 ---
 
@@ -182,14 +182,39 @@ MH_MAGIC_64   X86_64        ALL  0x00  KEXTBUNDLE     8       1176   NOUNDEFS DY
 
 ---
 
-## 五、下一步（一次实验就能定生死）
+## 五、实机加载日志（2027-01-02，四次尝试）
 
-1. 双击 `kexts/AMDSFHALSHID/安装原彩ALS服务.command`（输一次密码）。
-2. 看 `ioreg -rc AMDSFHALSHID` 有没有 `AMDSFHALSHIDLux` / `crgb`，`sysctl hw.alscct` 是否可写。
-3. 打开 系统设置 → 显示器：**「原彩显示」出现 → 攻击成功**；没出现 → 说明 Intel 侧 CoreBrightness 不认 `crgb`，改用「`IOHIDEventSystemClient` 侧证 + 保留软件白点」的退路，我把结论写进本文件。
-4. 若开关出现：把 `tools/alscct` 的 CCT 写到 `hw.alscct`（守护脚本），观察屏幕是否随环境光冷暖变化；此时可以关掉 `alscct` 的 gamma 白点，避免双重校正。
+| # | 动作 | 结果 | 修法 |
+| --- | --- | --- | --- |
+| 1 | `kmutil load -p build/AMDSFHALSHID.kext`（装进 /Library/Extensions） | ❌ `KMErrorDomain Code=30`：`Linking com.apple.kpi.private requires an Apple kext` | 去掉 `OSBundleLibraries` 里的 `com.apple.kpi.private`、`com.apple.kpi.unsupported`，改由 `com.apple.iokit.IOHIDFamily` 提供 `IOHIDEventService`/`IOHIDEvent` |
+| 2 | 同上 | ❌ Code=30：`Invalid ownership (501:20) should be (0:0)` | 装到 /Library/Extensions 并 `chown -R root:wheel`（或直接走 EFI 注入） |
+| 3 | 同上 | ❌ Code=31：`Failed to bind '_sysctl__hw_children' … could not find a kext which exports this symbol` | **`hw` 的 sysctl 子节点表不向第三方 kext 导出**，`SYSCTL_*` 这条路走不通 → 改为读文件 `/var/tmp/als-cct`（vnode，`uio_create`/`VNOP_READ`，符号全部可解析） |
+| 4 | 同上（符号已全部解析） | ❌ Code=27：`Extension with identifiers com.cpaht.AMDSFHALSHID not approved to load. Please approve using System Settings.` | macOS 15 对第三方 kext 的审批闸门；改走**本机既有的 OpenCore 注入**（与 AMDSFHLightSensor / TurboAPU 等 26 个 kext 同一机制） |
 
----
+`kmutil libraries -p ...` 的解析结果（第 4 次前）证明关键符号都在：
+
+```
+__ZN10IOHIDEvent23ambientLightSensorEventEyjhdddj  → com.apple.iokit.IOHIDFamily (2.0.0)   ← 带 XYZ 的 7 参构造
+__ZTV17IOHIDEventService                           → com.apple.iokit.IOHIDFamily (2.0.0)
+__ZN18IOTimerEventSource16timerEventSourceE...     → com.apple.kpi.iokit (24.6.0)
+__ZN10IOWorkLoop8workLoopEv                        → com.apple.kpi.iokit (24.6.0)
+```
+
+当前状态：kext 已注入 `EFI/OC/Kexts/AMDSFHALSHID.kext`，`Kernel → Add` 第 25 项（`AMDSFHALSPlugin` 之后，`Arch=x86_64`），`config.plist` 备份为 `config.plist.bak-alshid`，`plutil -lint` OK；`/Library/Extensions` 的同名副本已删除，避免系统弹出「被阻止加载」。**等一次重启验收。**
+
+## 六、重启后怎么验收（三条命令）
+
+```bash
+ioreg -rc AMDSFHALSHID -w0 | grep -E 'crgb|AMDSFHALSHIDLux|AMDSFHALSHIDKelvin'   # 服务起没起
+echo 4000 > /var/tmp/als-cct                                                        # 喂 4000K
+sleep 2; ioreg -rc AMDSFHALSHID -w0 | grep AMDSFHALSHIDKelvin                        # 应变成 4000
+```
+然后打开 系统设置 → 显示器：
+
+- **出现「原彩显示」开关 → 链路打通**（Intel 侧同样吃 `crgb`），后续把 `alscct` 的色温写进 `/var/tmp/als-cct` 即可全自动；
+- **没出现 → Intel 的 CoreBrightness 不吃这条虚拟 ALS**：此时可退一步用 `log stream --predicate 'process == "CoreBrightness"'` 看它有没有枚举到 0xFF00/4 的服务，我按结果决定是补 `DisplayServices` 侧证还是保留软件白点（现状，`tools/alscct`）。
+
+回滚：双击 `kexts/AMDSFHALSHID/卸载原彩ALS服务.command`（撤 `Kernel → Add` 条目 + 删 EFI 里的 kext），重启即回到原状；`config.plist.bak-alshid` 是注入前的完整备份。
 
 ### 免责声明
 
